@@ -24,7 +24,7 @@ class MarketQuery:
             raise ValueError('start must precede end')
 
 def candles(session: Session, query: MarketQuery) -> list[CandleRow]:
-    stmt = select(CandleRow).where(CandleRow.source == query.asset.candle_source.value,
+    stmt = select(CandleRow).where(CandleRow.source.in_(query.asset.candle_sources),
         CandleRow.instrument == query.asset.instrument, CandleRow.timeframe == query.timeframe.value)
     if query.start is not None:
         stmt = stmt.where(CandleRow.bucket_start >= query.start)

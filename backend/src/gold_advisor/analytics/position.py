@@ -103,6 +103,10 @@ def position(label: str, nepal_history: list[tuple[date, float]], d1: pd.DataFra
         if days_since is not None and days_since <= RECENT_LOW_DAYS:
             when = "in the last completed day" if days_since == 0 else f"{days_since} day{'s' if days_since != 1 else ''} ago"
             parts.append(f"World {label.lower()} made its lowest price of the past year {when}.")
+        elif world <= w_low:
+            parts.append(f"World {label.lower()} is at its lowest price of the past year.")
+        elif round((world / w_low - 1) * 100) == 0:
+            parts.append(f"World {label.lower()} is close to its lowest price of the past year.")
         else:
             parts.append(f"World {label.lower()} is {(world / w_low - 1) * 100:.0f}% above its lowest price of the past year.")
 

@@ -95,9 +95,17 @@ def publication_instant(p: Publication) -> tuple[datetime, bool]:
     return datetime.combine(p.rate_date, ASSUMED_PUBLICATION_TIME, tzinfo=NEPAL_TZ).astimezone(UTC), False
 
 
-def _asof(series: pd.Series, at: datetime) -> float | None:
+def _asof(series: pd.Series, at: datetime, max_age: timedelta | None = None) -> float | None:
     s = series[series.index <= at]
-    return float(s.iloc[-1]) if len(s) else None
+    if not len(s) or (max_age is not None and at - s.index[-1] > max_age):
+        return None
+    return float(s.iloc[-1])
+
+
+# A world price older than this at a Nepal publication means the price history has a gap there
+# (the longest normal closure, a holiday weekend, is about 73 hours): that day is not aligned
+# rather than compared with a price from weeks before.
+MAX_WORLD_PRICE_AGE = timedelta(hours=96)
 
 
 def align(publications: list[Publication], xau_close_by_end: pd.Series, fx_mid_by_date: pd.Series) -> list[AlignedPublication]:
@@ -105,7 +113,7 @@ def align(publications: list[Publication], xau_close_by_end: pd.Series, fx_mid_b
     out = []
     for p in publications:
         at, known = publication_instant(p)
-        xau = _asof(xau_close_by_end, at)
+        xau = _asof(xau_close_by_end, at, MAX_WORLD_PRICE_AGE)
         fx = _asof(fx_mid_by_date, pd.Timestamp(p.rate_date))
         if xau is None or fx is None:
             continue
@@ -194,10 +202,15 @@ def forecast_next(
     hourly_vol: float | None,
     is_open: Callable[[datetime], bool],
     step: float = 1.0,
+    newest_rate_date: date | None = None,
 ) -> NextPrice | None:
     """Carry today's gap forward to the current world price; widen the range with the world-market
-    hours left before publication (world volatility) plus the usual day-to-day change in the gap."""
+    hours left before publication (world volatility) plus the usual day-to-day change in the gap.
+    None when the newest Nepal price could not be paired with a world price (a gap in the price
+    history): an estimate from an older day would be presented as today's."""
     if lag.latest is None or lag.reference_now is None:
+        return None
+    if newest_rate_date is not None and lag.latest.rate_date < newest_rate_date:
         return None
     publish_at = next_publication_at(now, lag.latest.rate_date)
     hours = (publish_at - now).total_seconds() / 3600

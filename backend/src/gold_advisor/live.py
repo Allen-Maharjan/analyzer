@@ -85,4 +85,5 @@ def estimate(session: Session, asset: AssetDefinition, price: float, now: dateti
     h1 = analysis._candles(session, Timeframe.H1, asset=asset)
     _, publications, xau_by_end, fx_mid = analysis.nepal_inputs(session, asset, h1)
     lag = analysis.nepal_lag(publications, xau_by_end, fx_mid, price)
-    return nepal.forecast_next(lag, now, nepal.hourly_volatility(h1["close"]), asset.calendar.is_open, asset.nepal_price_step)
+    return nepal.forecast_next(lag, now, nepal.hourly_volatility(h1["close"]), asset.calendar.is_open, asset.nepal_price_step,
+                               max((p.rate_date for p in publications), default=None))

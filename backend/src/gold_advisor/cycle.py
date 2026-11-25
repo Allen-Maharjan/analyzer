@@ -80,8 +80,9 @@ def collect(now: datetime) -> None:
             log.info("SKIPPED world prices %s: market closed", asset.id)
             continue
         _step(f"spot {asset.id}", lambda a=asset: jobs.collect_gold_spot(a))
-        for tf in CANDLE_TIMEFRAMES:
-            _step(f"candles {tf.value} {asset.id}", lambda a=asset, t=tf: jobs.collect_candles(t, a))
+        candles_ok = [_step(f"candles {tf.value} {asset.id}", lambda a=asset, t=tf: jobs.collect_candles(t, a)) for tf in CANDLE_TIMEFRAMES]
+        if not all(candles_ok):
+            _step(f"backup candles {asset.id}", lambda a=asset: jobs.collect_backup_candles(a))
     force = os.environ.get("GA_FORCE_DAILY", "").lower() == "true"  # the dashboard's Refresh button
     _step("nepal today", lambda: jobs.collect_nepal_today(force=force))
     _step("usd/npr", lambda: jobs.collect_fx(force=force))

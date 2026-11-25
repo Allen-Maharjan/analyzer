@@ -21,6 +21,7 @@ JOBS = {
     "us-releases": jobs.collect_us_releases,
     "analysis": jobs.run_analysis,
     **{f"candles-{tf.value}": (lambda tf=tf: jobs.collect_candles(tf)) for tf in COLLECTED_TIMEFRAMES},
+    "candles-backup": jobs.collect_backup_candles,
 }
 # Daily first so long-horizon context is available soonest; 15m last.
 BACKFILL_ORDER = ["gold-spot", "nepal-today", "nepal-history", "fx", "macro", "events", "us-releases", "candles-1D", "candles-1h", "candles-15m", "analysis"]
@@ -172,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
                     result = jobs.collect_gold_spot(asset)
                 elif name == "analysis":
                     result = jobs.run_analysis(asset)
+                elif name == "candles-backup":
+                    result = jobs.collect_backup_candles(asset)
                 elif name.startswith("candles-"):
                     result = jobs.collect_candles(Timeframe(name.removeprefix("candles-")), asset)
                 else:

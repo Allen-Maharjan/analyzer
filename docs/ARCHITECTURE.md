@@ -30,7 +30,9 @@ Three ways a cycle starts, all ending in the same GitHub workflow_dispatch / sch
             1. collect   world spot from BOTH sources (Gold API and Swissquote) and cross-check them
                          (quotes.py: >0.5% apart is an essential issue; a >5% jump in 30 min that the
                          other source does not confirm is stored flagged and never used), then
-                         15m/1h/1D candles per asset, only while the world market is
+                         15m/1h/1D candles per asset (Dukascopy; when it fails, Yahoo COMEX
+                         futures scaled onto spot, collectors/yahoo.py, flagged futures_adjusted,
+                         only for bars after the newest stored one), only while the world market is
                          open or closed < 1 h ago (no chart updates over the weekend), then
                          Nepal today, NRB USD/NPR
                          FRED and FOMC every 6 h, US CPI/jobs/PCE release dates (FRED calendar)

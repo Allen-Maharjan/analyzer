@@ -72,7 +72,7 @@ def load(session: Session, asset: AssetDefinition) -> History:
     for tf in TIMEFRAMES:
         rows = session.execute(
             select(CandleRow.bucket_start, CandleRow.open, CandleRow.high, CandleRow.low, CandleRow.close)
-            .where(CandleRow.source == asset.candle_source.value, CandleRow.instrument == asset.instrument,
+            .where(CandleRow.source.in_(asset.candle_sources), CandleRow.instrument == asset.instrument,
                    CandleRow.timeframe == tf.value)
             .order_by(CandleRow.bucket_start)
         ).all()
@@ -160,7 +160,8 @@ def decide_at(history: History, asset: AssetDefinition, now: datetime) -> Day | 
     xau_by_end = pd.Series(h1["close"].to_numpy(), index=h1.index + Timeframe.H1.duration)
     lag = nepal.analyse(pubs, xau_by_end, fx_mid, price_now)
     hourly_vol = nepal.hourly_volatility(h1["close"])
-    nxt = nepal.forecast_next(lag, now, hourly_vol, asset.calendar.is_open, asset.nepal_price_step)
+    nxt = nepal.forecast_next(lag, now, hourly_vol, asset.calendar.is_open, asset.nepal_price_step,
+                              max((p.rate_date for p in pubs), default=None))
     event = next(((at, title) for at, title in history.major_events if at > now - timedelta(hours=1)), None)
 
     strong = analysis.strong_breakdown({tf: per_tf[tf] for tf in DECIDING_TIMEFRAMES if tf in per_tf}, states)

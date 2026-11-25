@@ -19,6 +19,7 @@ class Source(StrEnum):
     GOLD_API = "gold_api"
     SWISSQUOTE = "swissquote"
     DUKASCOPY = "dukascopy"
+    YAHOO = "yahoo"  # backup candles (COMEX futures scaled onto spot)
     FENEGOSIDA = "fenegosida"
     NRB = "nrb"
     FRED = "fred"
@@ -88,6 +89,7 @@ class QualityFlag(StrEnum):
     PARTIAL_BUCKET = "partial_bucket"  # derived bar built from fewer underlying bars than a full session
     SOURCES_DISAGREE = "sources_disagree"  # the two world-price sources differed by more than 0.5% in one run
     UNCONFIRMED_JUMP = "unconfirmed_jump"  # jumped more than 5% in 30 min and the other source did not confirm; not used
+    FUTURES_ADJUSTED = "futures_adjusted"  # futures bar scaled onto spot by spot / futures at fetch time
 
 
 class FreshnessStatus(StrEnum):

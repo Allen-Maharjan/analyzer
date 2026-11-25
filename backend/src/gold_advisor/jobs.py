@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 
 from gold_advisor import quotes
 from gold_advisor.assets import ASSETS, AssetDefinition, GOLD
-from gold_advisor.collectors import dukascopy, fenegosida, fomc, fred, gold_api, nrb, swissquote
+from gold_advisor.collectors import dukascopy, fenegosida, fomc, fred, gold_api, nrb, swissquote, yahoo
 from gold_advisor.collectors.http import make_client
 from gold_advisor.collectors.types import Candle, CollectionResult, SpotQuote
 from gold_advisor.config import get_settings
@@ -26,6 +26,7 @@ from gold_advisor.domain import (
     MassUnit,
     Metal,
     PriceSide,
+    QualityFlag,
     Purity,
     RunStatus,
     Source,
@@ -282,14 +283,37 @@ def _backfill_start(timeframe: Timeframe, now: datetime) -> datetime:
 
 
 def _latest_bucket(timeframe: Timeframe, asset: AssetDefinition = GOLD) -> datetime | None:
+    """Newest bar from any candle source, so the primary and the backup never store the same bucket."""
     with session_scope() as session:
         return session.scalar(
             select(func.max(CandleRow.bucket_start)).where(
-                CandleRow.source == Source.DUKASCOPY.value,
+                CandleRow.source.in_(asset.candle_sources),
                 CandleRow.instrument == asset.instrument,
                 CandleRow.timeframe == timeframe.value,
             )
         )
+
+
+def _taken(timeframe: Timeframe, asset: AssetDefinition, source: Source, since: datetime) -> set[datetime]:
+    """Buckets since ``since`` already stored under another candle source."""
+    with session_scope() as session:
+        return set(session.scalars(
+            select(CandleRow.bucket_start).where(
+                CandleRow.source.in_([s for s in asset.candle_sources if s != source.value]),
+                CandleRow.instrument == asset.instrument,
+                CandleRow.timeframe == timeframe.value,
+                CandleRow.bucket_start >= since,
+            )
+        ).all())
+
+
+def _save_new(candles: list[Candle], timeframe: Timeframe, asset: AssetDefinition, source: Source) -> CollectionResult:
+    """Save bars, skipping buckets another candle source already holds (one source per bucket)."""
+    if not candles:
+        return CollectionResult()
+    taken = _taken(timeframe, asset, source, min(c.bucket_start for c in candles))
+    with session_scope() as session:
+        return repository.save_candles(session, [c for c in candles if c.bucket_start not in taken])
 
 
 def collect_candles(timeframe: Timeframe, asset: AssetDefinition = GOLD) -> CollectionResult:
@@ -302,8 +326,7 @@ def collect_candles(timeframe: Timeframe, asset: AssetDefinition = GOLD) -> Coll
         while chunk_start < now:
             chunk_end = min(now, chunk_start + CANDLE_CHUNK[timeframe])
             candles = dukascopy.fetch(timeframe, chunk_start, chunk_end, now=now, asset=asset)
-            with session_scope() as session:
-                total.add(repository.save_candles(session, candles))
+            total.add(_save_new(candles, timeframe, asset, Source.DUKASCOPY))
             chunk_start = chunk_end
         for target, underlying in DERIVED_TIMEFRAMES.items():
             if underlying is timeframe:
@@ -313,17 +336,53 @@ def collect_candles(timeframe: Timeframe, asset: AssetDefinition = GOLD) -> Coll
     return run_job(asset.job(f"dukascopy.{timeframe.value}"), Source.DUKASCOPY, work)
 
 
-def _derive(target: Timeframe, now: datetime, asset: AssetDefinition = GOLD) -> CollectionResult:
-    underlying_tf = DERIVED_TIMEFRAMES[target]
+def _live_spot(asset: AssetDefinition) -> SpotQuote:
+    """A spot price fetched now (not stored), for scaling Yahoo's futures onto spot."""
+    errors = []
+    for _, fetch in SPOT_SOURCES:
+        try:
+            return _fetch_spot(fetch, asset)
+        except Exception as exc:  # noqa: BLE001 - try the next source
+            errors.append(f"{type(exc).__name__}: {exc}")
+    raise RuntimeError(f"no spot price to adjust Yahoo futures: {'; '.join(errors)}")
+
+
+def collect_backup_candles(asset: AssetDefinition = GOLD) -> CollectionResult:
+    """Yahoo 15m and 1h bars after the newest stored bar, scaled onto spot. Daily bars are built
+    from the hourly ones, then 4h and weekly as usual. The cycle runs this only when Dukascopy fails."""
+
+    def work() -> CollectionResult:
+        now, total = _now(), CollectionResult()
+        spot = _live_spot(asset)
+        with make_client() as client:
+            for tf in yahoo.INTERVALS:
+                latest = _latest_bucket(tf, asset)
+                start = latest + tf.duration if latest else now - yahoo.MAX_HISTORY[tf]
+                futures = yahoo.fetch(client, tf, start, now, now=now, asset=asset)
+                bars = [c for c in yahoo.adjust(futures, spot.price, spot.observed_at, tf, asset) if c.bucket_start >= start]
+                total.add(_save_new(bars, tf, asset, Source.YAHOO))
+        total.add(_derive(Timeframe.D1, now, asset, Timeframe.H1, new_only=True))
+        for target in DERIVED_TIMEFRAMES:
+            total.add(_derive(target, now, asset))
+        return total
+
+    return run_job(asset.job("yahoo.candles"), Source.YAHOO, work)
+
+
+def _derive(target: Timeframe, now: datetime, asset: AssetDefinition = GOLD, underlying_tf: Timeframe | None = None,
+            new_only: bool = False) -> CollectionResult:
+    underlying_tf = underlying_tf or DERIVED_TIMEFRAMES[target]
     latest_derived = _latest_bucket(target, asset)
     with session_scope() as session:
         query = select(CandleRow).where(
-            CandleRow.source == Source.DUKASCOPY.value,
+            CandleRow.source.in_(asset.candle_sources),
             CandleRow.instrument == asset.instrument,
             CandleRow.timeframe == underlying_tf.value,
         )
         if latest_derived is not None:
-            query = query.where(CandleRow.bucket_start >= latest_derived - CANDLE_OVERLAP_BARS * target.duration)
+            # Daily bars built from hours (backup source): only days after the newest stored daily bar.
+            since = latest_derived + target.duration if new_only else latest_derived - CANDLE_OVERLAP_BARS * target.duration
+            query = query.where(CandleRow.bucket_start >= since)
         rows = session.scalars(query.order_by(CandleRow.bucket_start)).all()
     bars = [
         Candle(
@@ -337,6 +396,7 @@ def _derive(target: Timeframe, now: datetime, asset: AssetDefinition = GOLD) -> 
             close=r.close,
             volume=r.volume,
             price_side=PriceSide(r.price_side),
+            quality_flags=tuple(QualityFlag(f) for f in r.quality_flags),
         )
         for r in rows
     ]
@@ -346,9 +406,11 @@ def _derive(target: Timeframe, now: datetime, asset: AssetDefinition = GOLD) -> 
     # Over a market closure no further bars will arrive, so data through the close is complete.
     if not asset.calendar.is_open(now) and complete_through >= asset.calendar.last_open(now) - underlying_tf.duration:
         complete_through = now
-    derived = derive(bars, target, complete_through)
-    with session_scope() as session:
-        return repository.save_candles(session, derived)
+    total = CollectionResult()
+    derived = derive(bars, target, complete_through, underlying_tf)
+    for source in {c.source for c in derived}:
+        total.add(_save_new([c for c in derived if c.source is source], target, asset, source))
+    return total
 
 
 # --- Economic calendar -------------------------------------------------------------------

@@ -13,7 +13,7 @@ from gold_advisor.collectors.types import Candle
 from gold_advisor.domain import DERIVED_TIMEFRAMES, QualityFlag, Timeframe
 
 _EPOCH_SUNDAY_OFFSET = timedelta(days=4)  # 1970-01-01 was a Thursday; 1969-12-28 a Sunday
-FULL_COMPONENT_COUNT = {Timeframe.H4: 4, Timeframe.W1: 5}
+FULL_COMPONENT_COUNT = {Timeframe.H4: 4, Timeframe.W1: 5, Timeframe.D1: 23}
 
 
 def bucket_start(at: datetime, timeframe: Timeframe) -> datetime:
@@ -24,8 +24,10 @@ def bucket_start(at: datetime, timeframe: Timeframe) -> datetime:
     return epoch + (elapsed // timeframe.duration) * timeframe.duration
 
 
-def derive(underlying: list[Candle], target: Timeframe, complete_through: datetime) -> list[Candle]:
-    source_tf = DERIVED_TIMEFRAMES[target]
+def derive(underlying: list[Candle], target: Timeframe, complete_through: datetime, source_tf: Timeframe | None = None) -> list[Candle]:
+    """A derived bar takes the source of its newest component and keeps the components' quality
+    flags, so a bar built partly from backup (Yahoo) bars says so."""
+    source_tf = source_tf or DERIVED_TIMEFRAMES[target]
     groups: dict[datetime, list[Candle]] = defaultdict(list)
     for bar in underlying:
         if bar.timeframe is not source_tf:
@@ -41,9 +43,10 @@ def derive(underlying: list[Candle], target: Timeframe, complete_through: dateti
         first = bars[0]
         volumes = [b.volume for b in bars]
         partial = len(bars) < FULL_COMPONENT_COUNT[target]
+        carried = tuple(dict.fromkeys(f for b in bars for f in b.quality_flags if f is not QualityFlag.PARTIAL_BUCKET))
         derived.append(
             Candle(
-                source=first.source,
+                source=bars[-1].source,
                 instrument=first.instrument,
                 timeframe=target,
                 bucket_start=start,
@@ -52,10 +55,10 @@ def derive(underlying: list[Candle], target: Timeframe, complete_through: dateti
                 low=min(b.low for b in bars),
                 close=bars[-1].close,
                 volume=None if any(v is None for v in volumes) else sum(volumes),
-                price_side=first.price_side,
+                price_side=bars[-1].price_side,
                 derived=True,
                 component_count=len(bars),
-                quality_flags=(QualityFlag.PARTIAL_BUCKET,) if partial else (),
+                quality_flags=((QualityFlag.PARTIAL_BUCKET,) if partial else ()) + carried,
             )
         )
     return derived

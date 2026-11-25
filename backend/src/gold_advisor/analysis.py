@@ -286,7 +286,8 @@ def build(session: Session, now: datetime | None = None, asset: AssetDefinition 
 
     # Nepal's expected next price. Hourly volatility from the last ~5 days of completed 1h bars.
     hourly_vol = nepal.hourly_volatility(h1["close"])
-    nepal_next = nepal.forecast_next(lag, now, hourly_vol, asset.calendar.is_open, asset.nepal_price_step)
+    nepal_next = nepal.forecast_next(lag, now, hourly_vol, asset.calendar.is_open, asset.nepal_price_step,
+                                     max((p.rate_date for p in publications), default=None))
 
     # Nepal-equivalent rupees per tola for one US$/oz of world price, using the usual premium.
     rupee_factor = (
@@ -496,13 +497,13 @@ def trade_holding(session: Session, asset: AssetDefinition, held: trading.Book, 
         return None
     entry = session.scalar(
         select(CandleRow.close)
-        .where(CandleRow.source == asset.candle_source.value, CandleRow.instrument == asset.instrument,
+        .where(CandleRow.source.in_(asset.candle_sources), CandleRow.instrument == asset.instrument,
                CandleRow.timeframe == Timeframe.H1.value, CandleRow.bucket_start <= held.first_buy_at - Timeframe.H1.duration)
         .order_by(CandleRow.bucket_start.desc()).limit(1)
     )
     lows = session.scalars(
         select(CandleRow.low)
-        .where(CandleRow.source == asset.candle_source.value, CandleRow.instrument == asset.instrument,
+        .where(CandleRow.source.in_(asset.candle_sources), CandleRow.instrument == asset.instrument,
                CandleRow.timeframe == Timeframe.D1.value, CandleRow.bucket_start <= held.first_buy_at - Timeframe.D1.duration)
         .order_by(CandleRow.bucket_start.desc()).limit(trading.SELLOFF_LOOKBACK_BARS)
     ).all()

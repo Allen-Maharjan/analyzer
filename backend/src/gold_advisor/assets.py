@@ -54,6 +54,12 @@ class AssetDefinition:
         return self.instrument.replace('/', '').lower()
 
     @property
+    def candle_sources(self) -> tuple[str, ...]:
+        """Sources whose candles make up the price history. The backup (Yahoo) only fills bars after
+        the newest stored bar, so each bucket has one source."""
+        return (self.candle_source.value, Source.YAHOO.value)
+
+    @property
     def local_dataset(self) -> str:
         return f"nepal_{self.metal}_{self.purity}_tola"
 

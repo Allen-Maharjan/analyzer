@@ -108,7 +108,7 @@ def all_sources(session: Session, now: datetime, asset: AssetDefinition = GOLD) 
     for timeframe in (*COLLECTED_TIMEFRAMES, *DERIVED_TIMEFRAMES):
         latest = session.scalar(
             select(func.max(CandleRow.bucket_start)).where(
-                CandleRow.source == asset.candle_source.value,
+                CandleRow.source.in_(asset.candle_sources),
                 CandleRow.instrument == asset.instrument,
                 CandleRow.timeframe == timeframe.value,
             )

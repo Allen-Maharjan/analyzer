@@ -322,7 +322,7 @@ def load_inputs(session, asset) -> tuple[pd.DataFrame, pd.DataFrame | None, dict
     def candles(a) -> pd.DataFrame:
         rows = session.execute(
             select(CandleRow.bucket_start, CandleRow.open, CandleRow.high, CandleRow.low, CandleRow.close)
-            .where(CandleRow.source == a.candle_source.value, CandleRow.instrument == a.instrument,
+            .where(CandleRow.source.in_(a.candle_sources), CandleRow.instrument == a.instrument,
                    CandleRow.timeframe == "1D")
             .order_by(CandleRow.bucket_start)
         ).all()
