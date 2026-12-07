@@ -156,16 +156,14 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                 </>
               )}
             </p>
-            {(next || d.prices.world_usd_per_ounce != null) && (
-              <LiveNextPrice
-                asset={asset}
-                label={label}
-                nepalPrice={d.prices.nepal_per_tola}
-                snapshotNext={next}
-                snapshotWorld={d.prices.world_usd_per_ounce}
-                snapshotAt={d.created_at}
-              />
-            )}
+            <LiveNextPrice
+              asset={asset}
+              label={label}
+              nepalPrice={d.prices.nepal_per_tola}
+              snapshotNext={next}
+              snapshotWorld={d.prices.world_usd_per_ounce}
+              snapshotAt={d.created_at}
+            />
             {next && (
               <Link href={withAsset("/track-record", asset)} className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-accent-hover underline">
                 How accurate has this been?
